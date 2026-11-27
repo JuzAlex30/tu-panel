@@ -2320,7 +2320,7 @@ function render(){
   if(S.pop){const p=S.pop;setTimeout(()=>{if(S.pop===p)S.pop=null;},600);}
 }
 addEventListener("hashchange",render);
-setInterval(()=>{if(sheet.classList.contains("open"))return;if(mcp&&watchDay!==today())watchCal();if(route()==="hoy")render();},60000);
+setInterval(()=>{if(sheet.classList.contains("open"))return;if(mcp&&(!window.TP||TP.hasCalendar)&&watchDay!==today())watchCal();if(route()==="hoy")render();},60000);
 render();initDb();initCal();
 </script>
 </body>
