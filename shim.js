@@ -168,6 +168,7 @@
   var maxSeen = null; // updated_at más alto recibido del servidor
   var syncing = null, syncAgain = false;
   var flushing = null;
+  var status = { ok: null, err: "", at: 0 };
 
   function uid() { return session && session.uid; }
   function cKey(p) { return CKEY + uid() + ":" + p; }
@@ -239,7 +240,9 @@
       try {
         await flush();
         await syncOnce();
+        status = { ok: true, err: "", at: Date.now() };
       } catch (e) {
+        status = { ok: false, err: (e && (e.message || e.code)) || "error", at: Date.now() };
         if (e && e.expired) return;
         if (!netErr(e) && e.http !== 401) { emitErr("error"); }
       }
@@ -357,10 +360,11 @@
     var msg = el("small", { text: "" });
     var say = function (t) { msg.textContent = t; };
     var pending = Object.keys(dirty()).length;
-    var file = el("input", { type: "file", accept: "application/json,.json", style: "display:none", onchange: function () { if (file.files[0]) importFile(file.files[0], say).catch(function () { say("No se ha podido importar."); }); } });
+    var file = el("input", { type: "file", accept: "application/json,.json", style: "display:none", onchange: function () { if (file.files[0]) importFile(file.files[0], say).catch(function (e) { say("No se ha podido importar: " + ((e && (e.message || e.code)) || "error")); }); } });
     var wrap = el("form", { class: "tp-sheetx", onsubmit: function (ev) { ev.preventDefault(); } }, [
       el("div", { class: "grab" }),
       el("h3", { text: "Tu cuenta y tus datos" }),
+      el("small", { id: "tp-status", text: "" }),
       el("small", { text: (session && session.email ? "Sesión: " + session.email + ". " : "") + (pending ? pending + " cambio(s) esperando a tener conexión." : "Todo guardado.") }),
       el("div", { class: "row" }, [
         el("button", { type: "button", class: "btn soft", text: "Exportar copia", onclick: function () { exportAll(); say("Copia descargada."); } }),
@@ -379,6 +383,12 @@
       el("div", { class: "sbtns" }, [el("button", { type: "button", class: "btn soft", text: "Cerrar", onclick: function () { sheet.classList.remove("open"); sheet.replaceChildren(); } })])
     ]);
     sheet.replaceChildren(wrap); sheet.classList.add("open");
+    var paint = function () {
+      var n = DOC_NAMES.filter(function (k) { return cacheGet("app/" + k); }).length;
+      var st = document.getElementById("tp-status"); if (!st) return;
+      st.textContent = "Estado: " + (status.ok === null ? "comprobando…" : status.ok ? "conectado con tu base de datos" : "ERROR: " + status.err) + " · documentos guardados en este móvil: " + n;
+    };
+    paint(); sync().then(paint, paint);
   }
   window.TP = { tools: tools, sync: sync, version: "1.0-fase1", hasCalendar: false };
 
