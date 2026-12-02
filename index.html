@@ -632,6 +632,19 @@ div.bump{display:block}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.01ms!important;transition-delay:0s!important}
   .navpill{transition:none}
 }
+
+.bdc .bdl{display:flex;flex-direction:column;gap:2px;padding:6px}
+.bdr,.bdrow{display:flex;align-items:center;gap:12px}
+.bdr{padding:8px 6px;border-radius:12px}
+.bdr.today,.bdrow.today{background:rgba(255,210,63,.12)}
+.bdrow{padding:12px 14px}
+.bdi{width:34px;height:34px;flex:none;color:var(--c2);display:grid;place-items:center}
+.bdi svg{width:28px;height:28px}
+.bdt{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.bdt b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bdw{font-weight:800;white-space:nowrap;color:var(--muted)}
+.bdr.today .bdw{color:var(--c2)}
+.bdpush{display:flex;flex-direction:column;gap:8px;padding:14px}
 </style>
 </head>
 <body>
@@ -702,9 +715,9 @@ const clone=o=>JSON.parse(JSON.stringify(o));
 const RM=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* ---------- state ---------- */
-const LISTS=["habits","projects","goals","books","tasks","labs","ideas","decisions"];
-const DOCS=["habits","log","projects","goals","books","tasks","labs","ideas","decisions","proto","brief","freeze","hevy","tgsync"];
-const S={habits:[],projects:[],goals:[],books:[],tasks:[],labs:[],ideas:[],decisions:[],log:{},proto:{},brief:{},freeze:{},hevy:{},hv:{state:"loading"},rsv:{},tgsync:{},tg:{state:"loading"},ready:{},
+const LISTS=["habits","projects","goals","books","tasks","labs","ideas","decisions","birthdays"];
+const DOCS=["habits","log","projects","goals","books","tasks","labs","ideas","decisions","proto","brief","freeze","hevy","tgsync","birthdays"];
+const S={birthdays:[],habits:[],projects:[],goals:[],books:[],tasks:[],labs:[],ideas:[],decisions:[],log:{},proto:{},brief:{},freeze:{},hevy:{},hv:{state:"loading"},rsv:{},tgsync:{},tg:{state:"loading"},ready:{},
   db:"loading",cal:{state:"loading"},bookTab:"leyendo",metaTab:"proyectos",pop:null};
 let db=null,mcp=null,sample=null;
 const C=window.claude;
@@ -1837,6 +1850,7 @@ function viewHoy(){
           h("button",{class:"hedit","aria-label":"Editar "+hb.name,onclick:()=>editList("habits","hábito",F.habit,hb)},svg(I.more)));
       })):h("div",{class:"panel empty"},"Añade tu primer hábito y empieza a sumar racha.")),
     hevyCard(),
+    bdayCard(),
     h("section",null,h("div",{class:"head"},h("h2",null,"Tareas"),h("span",{class:"meter","aria-label":Math.min(st.t,3)+" de 3 para cerrar el anillo"},[0,1,2].map(i=>h("i",{class:i<st.t?"on":"","data-k":"mt"+i,"data-st":i<st.t?1:0}))),h("button",{class:"add",onclick:()=>editList("tasks","tarea",F.task,null,{done:false})},"Añadir")),
       (open.length||doneT.length)?h("div",{class:"panel"},open.concat(doneT).map(tk=>h("div",{class:"task"+(tk.done?" done":"")+(S.pop===tk.id?" pop":""),"data-k":"tk"+tk.id,"data-fl":1},
         h("button",{class:"cb","aria-label":(tk.done?"Reabrir ":"Completar ")+tk.text,onclick:ev=>act(ev,()=>{const d=logToday();
@@ -1855,7 +1869,7 @@ function viewHoy(){
 function heatLabel(idle){return idle==null?"Sin registro":idle<=2?"Caliente":idle<=7?"Templado":idle<=14?"Enfriándose":"Congelado";}
 function viewMetas(){
   const t=today();
-  const tabs=h("div",{class:"seg"},[["proyectos","Proyectos"],["objetivos","Objetivos"],["cuaderno","Cuaderno"]].map(x=>h("button",{"aria-pressed":S.metaTab===x[0]?"true":"false",onclick:()=>{S.metaTab=x[0];render();}},x[1])));
+  const tabs=h("div",{class:"seg"},[["proyectos","Proyectos"],["objetivos","Objetivos"],["cuaderno","Cuaderno"],["cumples","Cumples"]].map(x=>h("button",{"aria-pressed":S.metaTab===x[0]?"true":"false",onclick:()=>{S.metaTab=x[0];render();}},x[1])));
   let list;
   if(S.metaTab==="proyectos"){
     list=S.projects.length?S.projects.map(p=>{
@@ -1882,9 +1896,78 @@ function viewMetas(){
         h("div",{class:"acts"},has?h("button",{class:"btn y",style:"min-height:44px",onclick:ev=>act(ev,()=>{g.current=cur+1;const d=logToday();d._g=(d._g||0)+1;save("goals");save("log");if(g.current===g.target)setTimeout(()=>celebrate("Objetivo cumplido","100%",g.title),600);},"#b49cff")},"Sumar 1",h("span",{class:"xpchip"},"+5 XP")):null,
           h("button",{class:"btn soft",style:"min-height:44px",onclick:()=>editList("goals","objetivo",F.goal,g)},"Editar"))));
     }):[h("div",{class:"panel empty"},"Aún no hay objetivos.")];
-  }else{list=cuaderno();}
-  return [topBar(),h("div",{class:"head"},h("h1",null,"Metas"),h("button",{class:"add",onclick:()=>S.metaTab==="proyectos"?editList("projects","proyecto",F.project,null,{lastTouch:""}):S.metaTab==="cuaderno"?openCapture():editList("goals","objetivo",F.goal,null,{area:"Profesional",current:0})},"Añadir")),
+  }else if(S.metaTab==="cumples"){list=bdayList();}else{list=cuaderno();}
+  return [topBar(),h("div",{class:"head"},h("h1",null,"Metas"),h("button",{class:"add",onclick:()=>S.metaTab==="proyectos"?editList("projects","proyecto",F.project,null,{lastTouch:""}):S.metaTab==="cumples"?editBday(null):S.metaTab==="cuaderno"?openCapture():editList("goals","objetivo",F.goal,null,{area:"Profesional",current:0})},"Añadir")),
     statusNote(),tabs,...list];
+}
+
+/* ---------- cumpleaños ---------- */
+const BD_MONTHS=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const BD_MAXD=[31,29,31,30,31,30,31,31,30,31,30,31];
+function bdPad(n){return String(n).padStart(2,"0");}
+function bdLeap(y){return (y%4===0&&y%100!==0)||y%400===0;}
+function bdOn(m,d,y){return y+"-"+bdPad(m)+"-"+bdPad(m===2&&d===29&&!bdLeap(y)?28:d);}
+function bdNext(b,t){const y=Number(t.slice(0,4));let n=bdOn(b.m,b.d,y);if(n<t)n=bdOn(b.m,b.d,y+1);return n;}
+function bdInfo(b,t){const n=bdNext(b,t),left=daysBetween(t,n),ny=Number(n.slice(0,4)),age=b.y?ny-b.y:null;return {n,left,age};}
+function bdSorted(t){return S.birthdays.filter(b=>b&&b.m>=1&&b.m<=12&&b.d>=1).map(b=>({b,i:bdInfo(b,t)})).sort((a,c)=>a.i.left-c.i.left||String(a.b.name).localeCompare(String(c.b.name),"es"));}
+function bdWhen(left){return left===0?"Hoy":left===1?"Mañana":"en "+left+" días";}
+const BD_FIELDS=[{k:"name",label:"Nombre"},{k:"d",label:"Día",type:"number"},{k:"m",label:"Mes",type:"select",options:BD_MONTHS.map((x,i)=>[String(i+1),x[0].toUpperCase()+x.slice(1)])},{k:"y",label:"Año de nacimiento (opcional)",type:"number"},{k:"note",label:"Nota (idea de regalo, relación…)",type:"textarea"}];
+function editBday(item){
+  const isNew=!item,t=today();
+  const def=isNew?{m:String(Number(t.slice(5,7)))}:Object.assign({},item,{m:String(item.m)});
+  openSheet((isNew?"Añadir":"Editar")+" cumpleaños",BD_FIELDS,def,out=>{
+    let m=Math.min(12,Math.max(1,parseInt(out.m,10)||1)),d=Math.min(BD_MAXD[m-1],Math.max(1,Math.round(Number(out.d))||1));
+    let y=out.y?Math.round(Number(out.y)):null;if(y&&(y<1900||y>Number(t.slice(0,4))))y=null;
+    const rec={name:out.name,m,d,y,note:out.note||""};
+    if(isNew)S.birthdays.push(Object.assign({id:uid()},rec));else Object.assign(item,rec);
+    save("birthdays");render();
+  },isNew?null:()=>{S.birthdays=S.birthdays.filter(x=>x!==item);save("birthdays");render();});
+}
+const BD_CAKE='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21h26v13H7z"/><path d="M7 27c4 3 7-3 11 0s7-3 11 0 4 0 4 0"/><path d="M20 21v-6"/><path d="M20 6c2 2.5 2 4.5 0 6-2-1.5-2-3.5 0-6z"/></svg>';
+function bdayCard(){
+  const t=today(),near=bdSorted(t).filter(x=>x.i.left<=14).slice(0,4);
+  if(!near.length)return null;
+  const hot=near.some(x=>x.i.left===0);
+  return h("section",{class:"bdc"+(hot?" hot":"")},
+    h("div",{class:"head"},h("h2",null,hot?"Hoy hay cumpleaños":"Próximos cumpleaños"),h("button",{class:"add",onclick:()=>{S.metaTab="cumples";location.hash="#metas";render();}},"Ver todos")),
+    h("div",{class:"panel bdl"},near.map(x=>h("div",{class:"bdr"+(x.i.left===0?" today":"")},
+      h("span",{class:"bdi"},svg(BD_CAKE)),
+      h("div",{class:"bdt"},h("b",null,x.b.name),h("span",{class:"sub num"},x.b.d+" de "+BD_MONTHS[x.b.m-1]+(x.i.age?", cumple "+x.i.age:""))),
+      h("span",{class:"bdw num"},bdWhen(x.i.left))))));
+}
+function bdayList(){
+  const t=today(),all=bdSorted(t);
+  const ps=S.push||{};
+  const bell=h("article",{class:"panel bdpush"},
+    h("div",{class:"gt"},"Avisos en este móvil"),
+    h("div",{class:"sub"},ps.state==="on"?(ps.msg||"Activados. Te llegará un aviso a las 9:00 el día de cada cumpleaños."):ps.state==="denied"?"Has bloqueado las notificaciones. Actívalas en los ajustes de Chrome para esta app.":ps.state==="nosupport"?"Este navegador no admite avisos. Abre la app instalada desde Chrome.":ps.msg||"Desactivados. Actívalos para que te avisemos el día de cada cumpleaños."),
+    h("div",{class:"acts"},
+      ps.state==="on"?h("button",{class:"btn soft",style:"min-height:44px",onclick:()=>bdPushTest()},"Enviar aviso de prueba"):
+      (ps.state==="denied"||ps.state==="nosupport")?null:h("button",{class:"btn y",style:"min-height:44px",onclick:()=>bdPushEnable()},"Activar avisos")));
+  bdPushRefresh();
+  const rows=all.length?all.map(x=>h("article",{class:"panel bdrow"+(x.i.left===0?" today":"")},
+      h("span",{class:"bdi"},svg(BD_CAKE)),
+      h("div",{class:"bdt"},h("b",null,x.b.name),
+        h("span",{class:"sub num"},x.b.d+" de "+BD_MONTHS[x.b.m-1]+(x.i.age?", cumple "+x.i.age:"")+" · "+bdWhen(x.i.left)),
+        x.b.note?h("span",{class:"sub"},x.b.note):null),
+      h("button",{class:"btn soft",style:"min-height:44px",onclick:()=>editBday(x.b)},"Editar"))):[h("div",{class:"panel empty"},"Aún no hay cumpleaños. Pulsa Añadir y mete el primero.")];
+  return [bell,...rows];
+}
+async function bdPushRefresh(){
+  if(!window.TP||!TP.push)return;
+  if(S.pushBusy)return;S.pushBusy=true;
+  try{const st=await TP.push.status();if(!S.push||S.push.state!==st){S.push=Object.assign({},S.push,{state:st});if(route()==="metas"&&S.metaTab==="cumples")render();}}catch(e){}
+  S.pushBusy=false;
+}
+async function bdPushEnable(){
+  S.push=Object.assign({},S.push,{msg:"Activando…"});render();
+  try{await TP.push.enable();S.push={state:"on"};}catch(e){S.push={state:(e&&e.state)||"off",msg:"No se ha podido activar: "+((e&&e.message)||"error")};}
+  render();
+}
+async function bdPushTest(){
+  S.push=Object.assign({},S.push,{msg:"Enviando…"});
+  try{await TP.push.test();S.push={state:"on",msg:"Enviado. Debería llegarte en unos segundos."};}catch(e){S.push={state:"on",msg:"No se ha podido enviar: "+((e&&e.message)||"error")};}
+  render();
 }
 function hue(s){let x=0;for(const c of String(s))x=(x*31+c.charCodeAt(0))%360;return "hsl("+x+" 70% 62%)";}
 function viewLibros(){

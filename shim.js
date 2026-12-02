@@ -1,7 +1,7 @@
 /* Tu Panel · capa que sustituye a Claude.
    Da al panel lo mismo que le daba window.claude dentro de Claude:
    - use("db")   → documentos guardados en tu Supabase (con copia local y cola sin conexión)
-   - use("mcp")  → puente de Google Tasks (fase 1); Calendar y Hevy llegan en la fase 2
+   - use("mcp")  → puente de Google Tasks, Google Calendar y Hevy (todo por el mismo puente)
    - use("sample") → asistente con tu clave de Anthropic (fase 3; de momento no disponible)
    Incluye el login (correo + contraseña), la copia de seguridad y el service worker. */
 (function () {
@@ -297,18 +297,31 @@
     if (!r.ok || !j || j.error || !j.result || j.result.isError) throw { code: "error" };
     return j.result;
   }
+  // El panel habla con "servidores" (Google Calendar, Hevy, Puente de Alex); aquí todos viajan por el mismo puente.
+  var ROUTES = {
+    "Puente de Alex": function (tool) { return { tool: tool, parse: false }; },
+    "Google Calendar": function (tool) { return { tool: "calendar_" + tool, parse: true }; },
+    "Hevy": function (tool) { return { tool: tool === "get_user_workouts" ? "hevy_workouts" : tool, parse: true }; }
+  };
+  function unwrap(res, parse) {
+    if (!parse) return res;
+    try { return JSON.parse(res.content[0].text); } catch (e) { throw { code: "error" }; }
+  }
+  async function mcpCall(server, tool, args) {
+    var route = ROUTES[server];
+    if (!route) throw { code: "server_not_connected" };
+    var r = route(tool);
+    return unwrap(await bridge(r.tool, args), r.parse);
+  }
   var mcp = {
-    callTool: async function (server, tool, args) {
-      if (server !== BRIDGE_SERVER) throw { code: "server_not_connected" };
-      return { payload: await bridge(tool, args) };
-    },
+    callTool: async function (server, tool, args) { return { payload: await mcpCall(server, tool, args) }; },
     watchTool: function (server, tool, input, cb, opts) {
-      if (server !== BRIDGE_SERVER) { setTimeout(function () { cb({ type: "error", error: { code: "server_not_connected" } }); }, 0); return function () {}; }
+      if (!ROUTES[server]) { setTimeout(function () { cb({ type: "error", error: { code: "server_not_connected" } }); }, 0); return function () {}; }
       var stop = false, timer = null, every = (opts && opts.refetchInterval) || 0;
       var run = async function () {
         if (stop) return;
         if (document.hidden) { timer = setTimeout(run, 20000); return; }
-        try { var r = await bridge(tool, input); if (!stop) cb({ type: "data", result: { payload: r } }); }
+        try { var r = await mcpCall(server, tool, input); if (!stop) cb({ type: "data", result: { payload: r } }); }
         catch (e) { if (!stop) cb({ type: "error", error: { code: (e && e.code) || "error" } }); }
         if (!stop && every) timer = setTimeout(run, every);
       };
@@ -328,7 +341,7 @@
   };
 
   /* ---------------- ajustes y copia de datos ---------------- */
-  var DOC_NAMES = ["habits", "log", "projects", "goals", "books", "tasks", "labs", "ideas", "decisions", "proto", "brief", "freeze", "hevy", "tgsync"];
+  var DOC_NAMES = ["habits", "log", "projects", "goals", "books", "tasks", "labs", "ideas", "decisions", "proto", "brief", "freeze", "hevy", "tgsync", "birthdays"];
   function download(name, text) {
     var a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -390,7 +403,45 @@
     };
     paint(); sync().then(paint, paint);
   }
-  window.TP = { tools: tools, sync: sync, version: "1.0-fase1", hasCalendar: false };
+
+  /* ---------------- avisos push (cumpleaños) ---------------- */
+  var PUSH_URL = function () { return String(CFG.SUPABASE_URL || "").replace(/\/$/, "") + "/functions/v1/birthday-push"; };
+  function b64u(s) { var p = "=".repeat((4 - s.length % 4) % 4), b = (s + p).replace(/-/g, "+").replace(/_/g, "/"), r = atob(b), o = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) o[i] = r.charCodeAt(i); return o; }
+  async function pushCall(body) {
+    var tk = await token();
+    var r = await fetch(PUSH_URL(), { method: "POST", headers: { "content-type": "application/json", apikey: CFG.SUPABASE_ANON_KEY, authorization: "Bearer " + tk }, body: JSON.stringify(body) });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    return j;
+  }
+  async function pushReg() { return navigator.serviceWorker && (await navigator.serviceWorker.getRegistration()); }
+  window.TP_PUSH = {
+    status: async function () {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "nosupport";
+      if (Notification.permission === "denied") return "denied";
+      var reg = await pushReg(); if (!reg) return "off";
+      var sub = await reg.pushManager.getSubscription();
+      return sub && Notification.permission === "granted" ? "on" : "off";
+    },
+    enable: async function () {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) { var e0 = new Error("este navegador no admite avisos"); e0.state = "nosupport"; throw e0; }
+      var perm = await Notification.requestPermission();
+      if (perm !== "granted") { var e1 = new Error("permiso no concedido"); e1.state = perm === "denied" ? "denied" : "off"; throw e1; }
+      var reg = (await pushReg()) || (await navigator.serviceWorker.ready);
+      var k = await (await fetch(PUSH_URL(), { headers: { apikey: CFG.SUPABASE_ANON_KEY } })).json();
+      if (!k.publicKey) throw new Error("la función de avisos no está desplegada");
+      var sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(k.publicKey) });
+      await pushCall({ action: "subscribe", sub: sub.toJSON() });
+      return true;
+    },
+    test: async function () { var r = await pushCall({ action: "test" }); if (!r.sent) throw new Error("no hay ningún móvil registrado"); return r; },
+    disable: async function () {
+      var reg = await pushReg(); var sub = reg && await reg.pushManager.getSubscription();
+      if (sub) { await pushCall({ action: "unsubscribe", endpoint: sub.endpoint }).catch(function () {}); await sub.unsubscribe(); }
+    }
+  };
+  window.TP = { tools: tools, sync: sync, version: "1.2-cumples", hasCalendar: true, push: window.TP_PUSH };
 
   /* ---------------- arranque ---------------- */
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
